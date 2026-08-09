@@ -1,10 +1,13 @@
-# Stable Diffusion Dynamic Prompts extension
-A custom extension for [AUTOMATIC1111/stable-diffusion-webui](https://github.com/AUTOMATIC1111/stable-diffusion-webui) that implements an expressive template language for random or combinatorial prompt generation along with features to support deep wildcard directory structures.
+# Stable Diffusion Dynamic Prompts extension for ForgeNeo
 
-This is a fork made for ForgeNeo with Python 3.13 support.
-This fork is maintained for ForgeNeo. Compatibility with other Stable Diffusion WebUI versions, other Forge versions, or other related software is not guaranteed.
+A ForgeNeo-focused fork of [adieyal/sd-dynamic-prompts](https://github.com/adieyal/sd-dynamic-prompts) that implements an expressive template language for random or combinatorial prompt generation, deep wildcard directory structures, and an optional **Balanced Wildcard Selection** mode for reducing short-term repetition and selection bias in wildcard files.
 
-Looking for ComfyUI nodes? Find them [here](https://github.com/adieyal/comfyui-dynamicprompts).
+This fork is made for **ForgeNeo** with **Python 3.13 support**. Compatibility with AUTOMATIC1111, other Stable Diffusion WebUI forks, other Forge versions, or related software is not guaranteed.
+
+> **Note**
+> Balanced Wildcard Selection is **disabled by default**. When disabled, Dynamic Prompts uses the normal upstream random behavior.
+
+Looking for ComfyUI nodes? See [adieyal/comfyui-dynamicprompts](https://github.com/adieyal/comfyui-dynamicprompts).
 
 <p align="center">
     <a href="docs/SYNTAX.md"><img src="images/icon-syntax.png" valign="middle" style="height:60px;margin-right:10px"/></a>
@@ -16,340 +19,627 @@ Looking for ComfyUI nodes? Find them [here](https://github.com/adieyal/comfyui-d
 
 ## Table of Contents
 
-   * [Basic Usage](#basic-usage)
-   * [Online resources](#online-resources)
-   * [Installation](#installation)
-   * [Configuration](#configuration)
-   * [Troubleshooting](#troubleshooting)
-   * [Compatible Scripts](#compatible-scripts)
-   * [Template syntax](#template-syntax)
-      * [Fuzzy Glob/recursive wildcard file/directory matching](#fuzzy-globrecursive-wildcard-filedirectory-matching)
-   * [Combinatorial Generation](#combinatorial-generation)
-      * [Combinatorial Batches](#combinatorial-batches)
-      * [Increasing the maximum number of generations](#increasing-the-maximum-number-of-generations)
-   * [Fixed seed](#fixed-seed)
-   * [Magic Prompt](#magic-prompt)
-      * [Other models](#other-models)
-   * [I'm feeling lucky](#im-feeling-lucky)
-   * [Attention grabber](#attention-grabber)
-   * [Write prompts to file](#write-prompts-to-file)
-   * [Jinja2 templates](#jinja2-templates)
-   * [WILDCARD_DIR](#wildcard_dir)
-   * [Collections](#collections)
-   * [Dynamic Prompts and Random Seeds](#dynamic-prompts-and-random-seeds)
-      * [Without Dynamic Prompts Enabled](#without-dynamic-prompts-enabled)
-      * [With Dynamic Prompts Enabled in Random/Standard Mode](#with-dynamic-prompts-enabled-in-randomstandard-mode)
-      * [Variation Seeds with Dynamic Prompts](#variation-seeds-with-dynamic-prompts)
-      * [Combinatorial Mode with Variation Strength &gt; 0](#combinatorial-mode-with-variation-strength--0)
+- [Basic Usage](#basic-usage)
+- [Installation](#installation)
+- [Configuration](#configuration)
+  - [Changing syntax](#changing-syntax)
+  - [Wildcard settings](#wildcard-settings)
+  - [Balanced Wildcard Selection](#balanced-wildcard-selection)
+    - [How it works](#how-it-works)
+    - [Nested wildcards](#nested-wildcards)
+    - [Independent history per wildcard](#independent-history-per-wildcard)
+    - [Alias-aware history](#alias-aware-history)
+    - [History reset interval](#history-reset-interval)
+    - [Weighted wildcard lines](#weighted-wildcard-lines)
+    - [Variant syntax and weights](#variant-syntax-and-weights)
+    - [Positive and negative prompts](#positive-and-negative-prompts)
+    - [Manual reset](#manual-reset)
+    - [Combinatorial mode](#combinatorial-mode)
+- [Troubleshooting](#troubleshooting)
+- [Compatible Scripts](#compatible-scripts)
+- [Template syntax](#template-syntax)
+  - [Fuzzy Glob/recursive wildcard file/directory matching](#fuzzy-globrecursive-wildcard-filedirectory-matching)
+- [Combinatorial Generation](#combinatorial-generation)
+  - [Combinatorial Batches](#combinatorial-batches)
+  - [Increasing the maximum number of generations](#increasing-the-maximum-number-of-generations)
+- [Fixed seed](#fixed-seed)
+- [Magic Prompt](#magic-prompt)
+  - [Other models](#other-models)
+- [I'm feeling lucky](#im-feeling-lucky)
+- [Attention grabber](#attention-grabber)
+- [Write prompts to file](#write-prompts-to-file)
+- [Jinja2 templates](#jinja2-templates)
+- [WILDCARD_DIR](#wildcard_dir)
+- [Collections](#collections)
+- [Dynamic Prompts and Random Seeds](#dynamic-prompts-and-random-seeds)
+  - [Without Dynamic Prompts Enabled](#without-dynamic-prompts-enabled)
+  - [With Dynamic Prompts Enabled in Random/Standard Mode](#with-dynamic-prompts-enabled-in-randomstandard-mode)
+  - [Variation Seeds with Dynamic Prompts](#variation-seeds-with-dynamic-prompts)
+  - [Combinatorial Mode with Variation Strength > 0](#combinatorial-mode-with-variation-strength--0)
 
+---
 
 ## Basic Usage
-Using this script, the prompt:
 
-	A {house|apartment|lodge|cottage} in {summer|winter|autumn|spring} by {2$$artist1|artist2|artist3}
+Dynamic Prompts supports normal variant syntax:
 
-Will produce any of the following prompts:
+```text
+A {house|apartment|lodge|cottage} in {summer|winter|autumn|spring} by {2$$artist1|artist2|artist3}
+```
+
+Possible results include:
 
 - A **house** in **summer** by **artist1**, **artist2**
 - A **lodge** in **autumn** by **artist3**, **artist1**
 - A **cottage** in **winter** by **artist2**, **artist3**
-- ...
 
-This is especially useful if you are searching for interesting combinations of artists and styles.
+You can also select random strings from wildcard files. If `seasons.txt` exists in `WILDCARD_DIR`:
 
-You can also pick a random string from a file. Assuming you have the file seasons.txt in WILDCARD_DIR (see below), then:
+```text
+__seasons__ is coming
+```
 
-    __seasons__ is coming
-
-Might generate the following:
+Possible results include:
 
 - Winter is coming
 - Spring is coming
-- ...
 
-You can also use the same wildcard twice
+The same wildcard can be used multiple times:
 
-    I love __seasons__ better than __seasons__
+```text
+I love __seasons__ better than __seasons__
+```
 
-- I love Winter better than Summer
-- I love Spring better than Spring
+More complete syntax documentation is available in [docs/SYNTAX.md](docs/SYNTAX.md), and the original tutorial is available in [docs/tutorial.md](docs/tutorial.md).
 
-More complete documentation can be found [here](docs/SYNTAX.md).<br/>
-Prefer a tutorial? <a href="docs/tutorial.md">Click here</a><br/>
-Need a wildcard library? We've got you [covered](#collections).
-
-## Online resources
-You can find a list of tutorials and wildcard packs [here](docs/resources.md)
+---
 
 ## Installation
 
-The extension can be installed directly from within the **Extensions** tab within the Webui
-<img src="images/installation.png"/>
+This repository is intended to be installed as the `sd-dynamic-prompts` extension inside ForgeNeo.
 
-You can also install it manually by running the following command from within the webui directory:
+### Install from ForgeNeo
+
+Use ForgeNeo's extension installation UI and install **this fork's repository URL**.
+
+### Manual installation
+
+From the ForgeNeo/WebUI root directory:
 
 ```shell
-git clone https://github.com/adieyal/sd-dynamic-prompts/ extensions/sd-dynamic-prompts
+git clone <URL-OF-THIS-FORK> extensions/sd-dynamic-prompts
 ```
 
-You can create [wildcard files](#template-syntax) in `extensions/sd-dynamic-prompts/wildcards` or you can leverage the [pre-installed collections](#collections)
-by using the "Wildcards Manager" tab in the Web UI.
+Then restart ForgeNeo.
+
+> If you already have another `sd-dynamic-prompts` installation, back it up or remove/rename it before installing this fork. Do not keep two active copies of the same extension.
+
+Wildcard files can be placed under:
+
+```text
+extensions/sd-dynamic-prompts/wildcards
+```
+
+or in the wildcard directory configured by ForgeNeo/Dynamic Prompts.
+
+---
 
 ## Configuration
-You can find various settings to change Dynamic Prompt's behaviour in the Settings tab in the Dynamic Prompts section.
+
+Dynamic Prompts settings are available in ForgeNeo under the Dynamic Prompts section.
 
 ### Changing syntax
-In case of a syntax clash with another extension, Dynamic Prompts allows you to change the definition of variant start and variant end. By default these are set to `{` and `}` respectively. , e.g. `{red|green|blue}`. In the settings tab, you can change these two any string, e.g. `<red|green|blue>` or even `::red|green|blue::`.
 
-<img src="images/config_brackets.png">
+By default, variant syntax uses `{` and `}`:
 
-By default, wildcards start with `__`(double underscore) and end with `__`. You can change this in the settings tab under wildcard wrap.
-<br/><br/>
+```text
+{red|green|blue}
+```
+
+The variant delimiters can be changed in the Dynamic Prompts settings if they conflict with another extension or syntax.
+
+Wildcards use double underscores by default:
+
+```text
+__seasons__
+```
+
+The wildcard wrapper can also be changed in settings.
 
 ### Wildcard settings
-<img src="images/config_autopurge.png">
 
-Dynamic Prompts automatically de-duplicates and sorts wildcard files before using them. If you would prefer to disable this functionality, you can uncheck the checkboxes in the settings tab.
+Dynamic Prompts can automatically de-duplicate and sort wildcard values. These behaviors can be changed in the settings page.
 
-<img src="images/wildcard_settings.png">
+The upstream **shuffle wildcards** option can also randomize wildcard order. Balanced Wildcard Selection keeps its own persistent shuffle-bag state and is designed so that normal wildcard-manager shuffling does not accidentally reset that state on every call.
 
-Checking the "shuffle wildcards" checkbox will randomize the order of the wildcards, ensuring that running the combinatorial model will produce different images on different runs.
+---
+
+## Balanced Wildcard Selection
+
+Balanced Wildcard Selection is an optional random-selection mode added by this ForgeNeo fork.
+
+Its purpose is to reduce the common situation where ordinary random sampling repeatedly selects the same wildcard entries while other entries are rarely selected.
+
+The feature is **OFF by default**.
+
+To enable it:
+
+1. Enable **Dynamic Prompts**.
+2. Open **Balanced wildcard selection**.
+3. Check **Balance wildcard files (random order without repeats until each file is exhausted)**.
+4. Set **History reset interval** as desired.
+5. Use Random/Standard generation normally.
+
+When the checkbox is OFF, the extension falls back to the normal `RandomPromptGenerator` behavior.
+
+### How it works
+
+Each resolved wildcard collection has its own shuffle-bag history.
+
+For example, if a wildcard contains:
+
+```text
+Alpha
+Bravo
+Charlie
+Delta
+```
+
+Balanced mode does **not** simply use a fixed sequential order. It still makes a random choice from the remaining values.
+
+A possible cycle is:
+
+```text
+Charlie
+Alpha
+Delta
+Bravo
+```
+
+After all four values have been used, that wildcard starts a new random cycle.
+
+A possible second cycle is:
+
+```text
+Bravo
+Delta
+Alpha
+Charlie
+```
+
+This preserves random ordering while preventing the same small subset from dominating a cycle.
+
+At a cycle boundary, the implementation also avoids returning the exact same text twice in a row when another value is available.
+
+### Nested wildcards
+
+Balanced mode also applies to nested wildcard files.
+
+Example parent wildcard:
+
+```text
+__groups/group_1__
+__groups/group_2__
+__groups/group_3__
+__groups/group_4__
+```
+
+A possible series of generated prompts can resolve through the parent in this order:
+
+```text
+group_1
+group_3
+group_4
+group_2
+```
+
+On each generated prompt, only the selected branch is expanded. The extension does **not** exhaust every line inside `group_1` before allowing `group_3` to be selected.
+
+When a child wildcard is selected, that child performs its own independent balanced selection for that call.
+
+This behavior continues recursively for deeper nesting.
+
+### Independent history per wildcard
+
+Every wildcard collection is tracked independently.
+
+For example:
+
+```text
+__category_a__
+__category_b__
+__category_c__
+```
+
+may internally be in states such as:
+
+```text
+category_a: cycle 2, partially used
+category_b: cycle 5, newly reset
+category_c: cycle 1, partially used
+```
+
+A wildcard only advances when it is actually selected and expanded.
+
+With `History reset interval = -1`, exhausting one wildcard resets only that wildcard's shuffle bag. Other wildcard histories are not reset.
+
+### Alias-aware history
+
+Dynamic Prompts can resolve a short wildcard name recursively when no direct collection with that name exists.
+
+For example, these two references may resolve to the same underlying wildcard collection:
+
+```text
+__example__
+__folder/example__
+```
+
+Balanced mode canonicalizes the resolved collection identity so aliases that point to the same underlying collection share **one** history instead of creating duplicate shuffle bags.
+
+This also applies to supported structured wildcard collections where the public collection name can differ from the source file name.
+
+### History reset interval
+
+The UI provides:
+
+```text
+History reset interval
+```
+
+#### `-1` — per-file exhaustion mode
+
+```text
+-1
+```
+
+This is the default Balanced behavior.
+
+Each wildcard keeps its own independent history until all of that wildcard's values have been used. That wildcard is then reset and begins another random cycle.
+
+Examples:
+
+- A 30-entry wildcard resets after all 30 entries have been used.
+- A 120-entry wildcard continues independently until all 120 entries have been used.
+- The 30-entry wildcard can complete several cycles while the 120-entry wildcard is still in an earlier cycle.
+
+#### Positive integer — image/prompt interval reset
+
+```text
+50
+```
+
+A positive value resets all Balanced wildcard states in the relevant prompt namespace after that many generated prompts/images.
+
+With `50`:
+
+```text
+prompts 1-50  -> use the current Balanced histories
+prompt 51     -> clear that namespace's histories, then start a new window
+```
+
+This is useful when you want the anti-repeat behavior to apply only within a fixed generation window instead of requiring large wildcard files to be fully exhausted.
+
+The interval is counted separately for positive and negative prompt namespaces.
+
+### Weighted wildcard lines
+
+If wildcard-file entries contain weights supported by Dynamic Prompts, Balanced mode keeps those weights when choosing from the **remaining** values in the current cycle.
+
+This means a higher-weight entry is more likely to appear earlier in a cycle, but Balanced mode still guarantees that every available entry is consumed once before that wildcard begins a new cycle.
+
+Therefore, in Balanced mode, wildcard-line weights primarily affect **selection order**, not long-run per-cycle frequency.
+
+### Variant syntax and weights
+
+Balanced Wildcard Selection applies to wildcard-file selection (`__wildcard__`). It does not replace the normal Dynamic Prompts variant sampler used by expressions such as:
+
+```text
+{0.8::option_a|0.2::option_b}
+```
+
+The `0.8 / 0.2` branch selection remains normal weighted Dynamic Prompts behavior.
+
+If the selected branch contains a wildcard:
+
+```text
+{0.8::__group_a__|0.2::__group_b__}
+```
+
+the branch is selected normally first, and then the selected wildcard uses Balanced history.
+
+This preserves the intended weighted ratio of the variant expression instead of forcing it toward 50/50 behavior.
+
+### Positive and negative prompts
+
+Positive-prompt and negative-prompt Balanced histories are kept in separate namespaces.
+
+Using the same wildcard in both does not make the positive prompt consume the negative prompt's shuffle-bag state, or vice versa.
+
+When a positive reset interval is configured, the generated-prompt counter is likewise maintained independently for the positive and negative namespaces.
+
+### Manual reset
+
+The Balanced Wildcard Selection panel includes:
+
+```text
+Reset balanced wildcard history
+```
+
+Pressing it clears all stored Balanced wildcard states and prompt counters.
+
+Balanced histories are held in memory while ForgeNeo is running. Restarting ForgeNeo starts with fresh in-memory history.
+
+If the contents of a wildcard collection change while ForgeNeo is running, the changed collection receives a fresh Balanced state when its value signature no longer matches the stored state.
+
+### Combinatorial mode
+
+Balanced Wildcard Selection is intended for **Random/Standard** generation.
+
+When **Combinatorial generation** is enabled, the extension uses the normal combinatorial generator instead of the Balanced random generator.
+
+In other words:
+
+```text
+Balanced enabled + Random/Standard mode -> Balanced behavior
+Balanced enabled + Combinatorial mode   -> Combinatorial behavior
+Balanced disabled                       -> Normal random behavior
+```
+
+---
 
 ### Save template to metadata
 
-The default behavior is to resolve all the wildcards to a usable prompt, then that prompt is stored in the PNG info or txt file (e.g. `I love Winter better than Summer`).  If you would also
-like to recall the original template with the wildcards you can turn this option on and you'll save:
+The default behavior is to resolve all wildcards to a usable prompt and store that resolved prompt in PNG info or the corresponding text metadata.
 
-```
-I love Winter better than Summer
-Template: I love __seasons__ better than __seasons__
-```
+If the normal **save template** option is enabled, the original template containing wildcard expressions is stored alongside the resolved prompt.
 
-> Note: this additional "Template" section is not displayed in the generate page but will be available in PNG Info (or image browser, if you have that extension installed).
+---
 
 ## Troubleshooting
-If you encounter an issue with Dynamic Prompts, follow these steps to resolve the problem:
 
-1. Check that you have installed the latest version of both the Dynamic Prompts extension and library. To check the installed versions, open the **Need Help? accordion** in the Dynamic Prompts section of txt2image. You can find the latest version number of the extension [here](https://github.com/adieyal/sd-dynamic-prompts/blob/main/docs/CHANGELOG.md) and the library [here](https://github.com/adieyal/dynamicprompts/blob/main/CHANGELOG.md?plain=1).
+If Dynamic Prompts or Balanced Wildcard Selection does not behave as expected:
 
-2. If the versions do not match, update the extension in the extensions tab and restart the webui. The extension should automatically update the library.
+1. Confirm **Dynamic Prompts** itself is enabled.
+2. Confirm **Balance wildcard files** is checked when Balanced behavior is desired.
+3. Confirm **Combinatorial generation** is OFF when testing Balanced mode.
+4. Press **Reset balanced wildcard history** once after changing wildcard structures or when testing from a known clean state.
+5. Check the ForgeNeo terminal for parsing, missing wildcard, or import errors.
+6. If a wildcard reports no values, verify the wildcard path and file location under `WILDCARD_DIR`.
+7. Remember that `{a|b|c}` is variant syntax, not a wildcard file. Balanced history only applies after a `__wildcard__` is actually selected/resolved.
+8. Short and full aliases that resolve to the same collection intentionally share the same Balanced history.
+9. If `History reset interval` is positive, histories are intentionally cleared when that generated-prompt window is completed.
+10. Restart ForgeNeo after updating the extension files.
 
-3. If the above step does not work, you might need to manually update the library using the following command:
+For upstream Dynamic Prompts issues, also refer to the original project documentation and issue tracker:
 
-```shell
-python -m pip install -U dynamicprompts[attentiongrabber,magicprompt]
-```
+- [adieyal/sd-dynamic-prompts](https://github.com/adieyal/sd-dynamic-prompts)
+- [adieyal/dynamicprompts](https://github.com/adieyal/dynamicprompts)
 
-4. Restart the webui and check. If the webui uses a different python binary, find the correct path to the python binary and run:
-
-```shell
-/path/to/python/binary/python -m pip install -U dynamicprompts[attentiongrabber,magicprompt]
-```
-
-5. If the Wildcard UI does not show, it could be due to an outdated library version. Check for errors in the terminal and update the library as described in step 3.
-
-6. If you get an error message saying "No values found for wildcard some/wildcard", ensure that the file wildcard.txt is in extensions/sd-dynamic-prompts/wildcards/some/. The full path is required, as relative paths are not currently supported.
-
-7. If the issue persists, search for solutions in the [issues section](https://github.com/adieyal/sd-dynamic-prompts/issues?q=is%3Aissue) on GitHub and the [discussion forum](https://github.com/adieyal/sd-dynamic-prompts/discussions). If you cannot find a solution, create a new issue and give it a descriptive name, such as "Wildcard values are being ignored in prompt templates". Provide the necessary context, including the versions of the Dynamic Prompts extension and library, and mention the operating system or colab being used. If there is an error in the terminal, copy and paste the entire text or take a screenshot.
-
-8. Finally, it is essential to test and apply any fixes we release. Your feedback is valuable, as an issue that works in our environment may not work in yours.
+---
 
 ## Compatible Scripts
-Dynamic Prompts works particularly well with X/Y Plot - setting Dynamic Prompts to <a href="#combinatorial-generation">combinatorial mode</a> while using X/Y Plot, lets you exhaustively test prompt and paramter variations simultaneously.
 
+Dynamic Prompts works particularly well with X/Y Plot. Combinatorial mode can be used to exhaustively test prompt/parameter combinations, subject to the behavior and generation limits of the host WebUI.
+
+---
 
 ## Template syntax
-Documentation can be found [here](docs/SYNTAX.md)
+
+Full syntax documentation is available in [docs/SYNTAX.md](docs/SYNTAX.md).
 
 ### Fuzzy Glob/recursive wildcard file/directory matching
-In addition to standard wildcard tokens such as `__times__` -> `times.txt`, you can also use globbing to match against multiple files at once.
-For instance:
 
-> `__colors*__` will match any of the following:
-> - WILDCARD_DIR/colors.txt
-> - WILDCARD_DIR/colors1.txt
-> - WILDCARD_DIR/nested/folder/colors1.txt
->
-> `__light/**/*__` will match:
-> - WILDCARD_DIR/nested/folder/light/a.txt
-> - WILDCARD_DIR/nested/folder/light/b.txt
->
-> but won't match
-> - WILDCARD_DIR/nested/folder/dark/a.txt
-> - WILDCARD_DIR/a.txt
+In addition to standard wildcard tokens such as:
 
-You can also used character ranges `[0-9]` and `[a-z]` and single wildcard characters `?`. For more examples see [this article](http://pymotw.com/2/glob/).
-
-`WILDCARD_DIR` defaults to `extensions/sd-dynamic-prompts/wildcards`.
-
-## Combinatorial Generation
-Instead of generating random prompts from a template, combinatorial generation produced every possible prompt from the given string. For example:
-`I {love|hate} {New York|Chicago} in {June|July|August}`
-
-will produce:
-- I love New York in June
-- I love New York in July
-- I love New York in August
-- I love Chicago in June
-- I love Chicago in July
-- I love Chicago in August
-- I hate New York in June
-- I hate New York in July
-- I hate New York in August
-- I hate Chicago in June
-- I hate Chicago in July
-- I hate Chicago in August
-
-If a `__wildcard__` is provided, then a new prompt will be produced for every value in the wildcard file. For example:
-`My favourite season is __seasons__`
-
-will produce:
-- My favourite season is Summer
-- My favourite season is August
-- My favourite season is Winter
-- My favourite season is Sprint
-
-<img src="images/combinatorial_generation.png"/>
-
-You also arbitrarily nest combinations inside wildcards and wildcards in combinations.
-
-Combinatorial generation can be useful if you want to create an image for every artist in a file. It can be enabled by checking the __Combinatorial generation__ checkbox in the ui. In order to prevent accidentially producing thousands of images, you can limit the total number of prompts generated using the **Max Generations** slider. A value of 0 (the default) will not set any limit.
-
-### Combinatorial Batches
-The combinatorial batches slider lets you repeat the same set of prompts a number of times with different seeds. The default number of batches is 1.
-
-### Increasing the maximum number of generations
-By default, the __Batch count__ silder of  automatic1111 has a maximum value of 100. This can limit the maximum number of generations when using combinatorial generation. You can change the maximum value of this slider by editing ui-config.json and change:
-
-	txt2img/Batch count/maximum": 100
-
-to something larger like:
-
-	txt2img/Batch count/maximum": 1000
-
-## Fixed seed
-Select this if you want to use the same seed for every generated image. If there are no wildcards then all the images will be identical. It is useful if you want to test the effect of a particular modifier. For example:
-
-	A beautiful day at the beach __medium/photography/filmtypes__
-
-That way you can isolate the effect of each film type on a particular scene. Here are some of the results:
-<img src="images/filmtypes.jpg"/>
-
-## Magic Prompt
-Use one of a number of prompt generation models to spice up your prompt.
-
-Using [Gustavosta](https://huggingface.co/Gustavosta/MagicPrompt-Stable-Diffusion)'s MagicPrompt model, Trained on 80,000 prompts from [Lexica.art](lexica.art), it can help give you interesting new prompts on a given subject. Here are some automatically generated variations for "dogs playing football":
-
-> dogs playing football, in the streets of a japanese town at night, with people watching in wonder, in the style of studio ghibli and makoto shinkai, highly detailed digital art, trending on artstation
-
-> dogs playing football, in the background is a nuclear explosion. photorealism. hq. hyper. realistic. 4 k. award winning.
-
-> dogs playing football, in the background is a nuclear explosion. photorealistic. realism. 4 k wideshot. cinematic. unreal engine. artgerm. marc simonetti. jc leyendecker
-
-This is compatible with the wildcard syntax described above.
-
-### Other models
-* [daspartho/prompt-extend (~500mb)](https://huggingface.co/daspartho/prompt-extend)
-* [succinctly/text2image-prompt-generator (~600mb)](https://huggingface.co/succinctly/text2image-prompt-generator) - Trained on Midjourney prompts
-* [microsoft/Promptist (~500mb)](https://huggingface.co/microsoft/Promptist) - Read the paper [here](https://arxiv.org/abs/2212.09611)
-* [AUTOMATIC/promptgen-lexart (~300mb)](https://huggingface.co/AUTOMATIC/promptgen-lexart) - Finetuned using 134,819 prompts from lexica.art
-* [AUTOMATIC/promptgen-majinai-safe (~300mb)](https://huggingface.co/AUTOMATIC/promptgen-majinai-safe) - 1,654 prompts from majinai.art
-* [AUTOMATIC/promptgen-majinai-unsafe (~300mb)](https://huggingface.co/AUTOMATIC/promptgen-majinai-unsafe) - 825 prompts from majinai.art (NSFW)
-* [Gustavosta/MagicPrompt-Dalle](https://huggingface.co/Gustavosta/MagicPrompt-Dalle)
-* [kmewhort/stable-diffusion-prompt-bolster (~500mb)](https://huggingface.co/kmewhort/stable-diffusion-prompt-bolster),
-* [Ar4ikov/gpt2-650k-stable-diffusion-prompt-generator (~500mb)](Ar4ikov/gpt2-650k-stable-diffusion-prompt-generator),
-* [Ar4ikov/gpt2-medium-650k-stable-diffusion-prompt-generator (~1.4gb)](https://huggingface.co/Ar4ikov/gpt2-medium-650k-stable-diffusion-prompt-generator),
-* [crumb/bloom-560m-RLHF-SD2-prompter-aesthetic (~1.1gb)](https://huggingface.co/crumb/bloom-560m-RLHF-SD2-prompter-aesthetic),
-* [Meli/GPT2-Prompt (~500mb)](https://huggingface.co/Meli/GPT2-Prompt),
-* [DrishtiSharma/StableDiffusion-Prompt-Generator-GPT-Neo-125M (~550mb)](https://huggingface.co/DrishtiSharma/StableDiffusion-Prompt-Generator-GPT-Neo-125M)
-
-The first time you use a model, it is downloaded. It is approximately 500mb and so will take some time depending on how fast your connection is. It will also take a few seconds on first activation as the model is loaded into memory. Note, if you're low in VRAM, you might get a Cuda error. My GPU uses less than 8GB but YMMV.
-
-<img src="images/magic_prompt.png"/>
-
-
-You can control the maximum prompt length with the __Max magic prompt length__ slider. __Magic prompt creativity__ can adjust the generated prompt but you will need to experiment with this setting.
-
-Use the __Magic prompt blocklist regex__ to filter out keywords. For example, if you want to avoid prompts containing Greg Rutkowski, add his name to this field.
-
-If you are generating many prompts using Magic Prompt, then increasing the __Magic Prompt batch size__ can improve significantly improve prompt generation speed. This may only be noticeable if you are not generating images as well since image generation is much slower than prompt generation.
-
-
-## I'm feeling lucky
-Use the [lexica.art](https://lexica.art) API to create random prompts. Useful if you're looking for inspiration, or are simply too lazy to think of your own prompts. When this option is selected, the prompt in the main prompt box is used as a search string. For example, prompt "Mech warrior" might return:
-
-* A large robot stone statue in the middle of a forest by Greg Rutkowski, Sung Choi, Mitchell Mohrhauser, Maciej Kuciara, Johnson Ting, Maxim Verehin, Peter Konig, final fantasy , 8k photorealistic, cinematic lighting, HD, high details, atmospheric,
-* a beautiful portrait painting of a ( ( ( cyberpunk ) ) ) armor by simon stalenhag and pascal blanche and alphonse mucha and nekro. in style of digital art. colorful comic, film noirs, symmetry, brush stroke, vibrating colors, hyper detailed. octane render. trending on artstation
-* symmetry!! portrait of a robot astronaut, floral! horizon zero dawn machine, intricate, elegant, highly detailed, digital painting, artstation, concept art, smooth, sharp focus, illustration, art by artgerm and greg rutkowski and alphonse mucha, 8 k
-
-<img src="images/feeling-lucky.png">
-
-Leaving the prompt box blank returns a list of completely randomly chosen prompts.
-
-## Attention grabber
-This option randomly selects a keyword in your prompt and adds a random amount of emphasis. Below is an example of how this affects the prompt:
-
-	a portrait an anthropomorphic panda mage casting a spell, wearing mage robes, landscape in background, cute, dnd character art portrait, by jason felix and peter mohrbacher, cinematic lighting
-
-<img src="images/emphasis.png">
-
-Tick the __Fixed seed__ checkbox under __Advanced options__ to see how emphasis changes your image without changing seed.
-
-
-## Write prompts to file
-Check the write prompts to file checkbox in order to create a file with all generated prompts. The generated file is a slugified version of the prompt and can be found in the same directory as the generated images, e.g. outputs/txt2img-images
-<img src="images/write_prompts.png"/>
-
-## Jinja2 templates
-[Jinja2 templates](https://jinja.palletsprojects.com/en/3.1.x/templates/) is an experimental feature that enables you to define prompts imperatively. This is an advanced feature and is only recommended for users who are comfortable writing scripts.
-
-To enable, open the advanced accordion and select __Enable Jinja2 templates__.
-<img src="images/jinja_templates.png">
-
-You can read about them in more detail <a href="jinja2.md">here</a>
-
-## WILDCARD_DIR
-The extension looks for wildcard files in WILDCARD_DIR. The default location is `/path/to/stable-diffusion-webui/extensions/sd-dynamic-prompts/wildcards`. It can also be manually defined in the main webui config.json under wildcard_dir. When in doubt, the help text for the extension in the webui lists the full path to WILDCARD_DIR
-
-## Collections
-The collections directory contains modifier libraries that you can use as is or to bootstrap your own. To get started, either use the Wildcard Manager tab to copy a one or more collections to your wildcards folder, or you can manually copy the files across. Three collections are bundled with the dynamic prompts extension.
-
-- [jumbo](https://github.com/adieyal/sd-dynamic-prompts/tree/main/collections/jumbo)
-  A very large collection of wildcards across many categories including aesthetics, appearance, artists, medium, style, and time. It is a work in progress, but aims to provide good coverage of various modifier categories.
-- [parrotzone](https://github.com/adieyal/sd-dynamic-prompts/tree/main/collections/parrotzone)
-  A far smaller and more manageable collection sourced from https://proximacentaurib.notion.site/e28a4f8d97724f14a784a538b8589e7d?v=42948fd8f45c4d47a0edfc4b78937474.
-- [devilkkw](https://github.com/adieyal/sd-dynamic-prompts/tree/main/collections/devilkkw)
-  Devilkkw focuses more on character building, clothes, gestures, food, etc.
-
-If you're using a Unix/Linux O/S, you can easily create a symlink to the relevant collection rather than copying it across if you don't plan to alter it. E.g.
-
-```shell
-ln -sr collections/parrotzone wildcards/
+```text
+__times__
 ```
 
-You can also download additional extensions by running `python _tools/download_collections.py` from within the extension's root directory, i.e. `extensions/sd-dynamic-prompts/`
+Dynamic Prompts supports glob-style matching across wildcard collections.
+
+For example:
+
+```text
+__colors*__
+```
+
+can match collections such as:
+
+```text
+colors
+colors1
+nested/folder/colors1
+```
+
+Recursive patterns are also supported, for example:
+
+```text
+__light/**/*__
+```
+
+Character ranges such as `[0-9]`, `[a-z]`, and single-character `?` matching are also supported by the upstream wildcard matching behavior.
+
+`WILDCARD_DIR` defaults to:
+
+```text
+extensions/sd-dynamic-prompts/wildcards
+```
+
+unless configured otherwise.
+
+---
+
+## Combinatorial Generation
+
+Instead of randomly selecting one result, combinatorial generation produces possible combinations from the supplied template.
+
+For example:
+
+```text
+I {love|hate} {New York|Chicago} in {June|July|August}
+```
+
+can generate combinations such as:
+
+- I love New York in June
+- I love New York in July
+- I love Chicago in August
+- I hate Chicago in June
+
+A wildcard can also be expanded combinatorially so every value is used.
+
+Combinatorial generation can be enabled with the **Combinatorial generation** checkbox in the Dynamic Prompts UI.
+
+To avoid accidentally generating a very large number of images, use the available maximum-generation controls.
+
+### Combinatorial Batches
+
+The combinatorial batches control repeats a combinatorial prompt set with different seeds. The default is one batch.
+
+### Increasing the maximum number of generations
+
+The host WebUI can limit the maximum value of Batch count. If required, adjust the relevant `ui-config.json` setting for the ForgeNeo version you are using.
+
+---
+
+## Fixed seed
+
+Fixed seed can be useful when comparing the effect of different prompts while holding the image seed constant.
+
+For example:
+
+```text
+A beautiful day at the beach __medium/photography/filmtypes__
+```
+
+When using Dynamic Prompts, seed behavior also depends on settings such as **unlink seed from prompt** and the host WebUI's seed handling.
+
+---
+
+## Magic Prompt
+
+Magic Prompt uses supported prompt-generation models to extend or modify the source prompt.
+
+The exact list of available models and requirements is maintained by the upstream Dynamic Prompts project and the configuration included with this extension.
+
+The first use of a model may require a download and additional VRAM/RAM depending on the selected model.
+
+### Other models
+
+Refer to the upstream Dynamic Prompts documentation and this repository's configuration files for the currently configured Magic Prompt models.
+
+---
+
+## I'm feeling lucky
+
+When enabled, **I'm feeling lucky** uses the upstream Dynamic Prompts behavior to obtain a generated prompt from the configured service/API.
+
+Leaving the prompt field blank may request a fully random prompt, depending on the upstream implementation and service availability.
+
+---
+
+## Attention grabber
+
+Attention grabber selects a prompt keyword and applies a random amount of emphasis.
+
+Use a fixed image seed if you want to isolate the visual effect of attention changes while minimizing unrelated seed changes.
+
+---
+
+## Write prompts to file
+
+When **write prompts to file** is enabled, generated prompts can be written alongside generated output according to the Dynamic Prompts extension's output behavior.
+
+---
+
+## Jinja2 templates
+
+Jinja2 template support is an advanced/experimental Dynamic Prompts feature.
+
+Enable it from the advanced Dynamic Prompts controls only when your template is intended to use Jinja2 syntax.
+
+See the included Jinja documentation for details.
+
+---
+
+## WILDCARD_DIR
+
+The extension searches for wildcard collections in `WILDCARD_DIR`.
+
+The default location is generally:
+
+```text
+extensions/sd-dynamic-prompts/wildcards
+```
+
+The directory can also be configured by the host WebUI/Dynamic Prompts configuration.
+
+---
+
+## Collections
+
+The upstream Dynamic Prompts project includes and references wildcard collections that can be used as examples or starting points.
+
+See the upstream repository for current collection information:
+
+- [adieyal/sd-dynamic-prompts](https://github.com/adieyal/sd-dynamic-prompts)
+
+This fork's Balanced feature does not require a particular wildcard pack or naming structure. It works with normal Dynamic Prompts wildcard collections and nested wildcard references.
+
+---
 
 ## Dynamic Prompts and Random Seeds
-Random seeds play an important role in controlling the randomness of the generated outputs. Let's discuss how Dynamic Prompts works with random seeds in different scenarios.
+
+Random seeds affect both image generation and prompt selection in Random/Standard mode.
 
 ### Without Dynamic Prompts Enabled
 
-1. If the seed is set to -1: A random seed is picked. This seed is used to generate the first image, then the next image is created using seed + 1, and this pattern continues for subsequent images.
-2. If the seed is set to a specific number greater than -1: The process is similar to the one above, but starts with the user-specified seed.
-3. If the variation seed is defined, but variation strength is zero: The process remains the same as in the previous two points.
-4. If the variation seed is set to a number greater than 0: Every image is generated using the same initial seed (randomly selected or set by the user). The variation seed is either random (if set to -1) or the value chosen by the user. The first image is generated with the variation seed, the next with variation seed + 1, and so on.
+The host WebUI controls image seeds normally. A seed of `-1` generally requests a random starting seed, while a fixed seed requests a specific starting point.
 
-### Using With Dynamic Prompts Enabled in Random/Standard Mode:
+### With Dynamic Prompts Enabled in Random/Standard Mode
 
-1. If the seed is set to -1: The process is similar to the first point in the previous section. However, the prompt is also selected using the same seed (if the random prompt generator is used).
-2. If the seed is set to a number greater than -1: The process is similar to the second point in the previous section. However, the difference is that a random prompt is also generated using the chosen seed (if the prompt generator is used).
-3. If the fixed seed checkbox is checked: The same seed is used for all images and prompts. This means the same image is generated repeatedly (this is useful for combinatorial generation).
-4. If both the fixed seed and unlink seed from prompt checkboxes are checked: A random seed is used for the prompt, but the same seed is used for all images. This setting can be useful if you want to see how different prompts affect the generation of the same image.
+The prompt generator also uses seed-related random state.
+
+With normal Dynamic Prompts random mode, wildcard values can repeat at any time.
+
+With **Balanced Wildcard Selection enabled**, seed-based random choice is constrained by the remaining entries in each wildcard's current shuffle bag. This means the ordering stays random while already-consumed values in that cycle are temporarily unavailable.
+
+When the extension creates a new prompt-generator instance, the in-memory Balanced history is shared so that Forever/continued generation does not automatically lose the previous wildcard state.
 
 ### Variation Seeds with Dynamic Prompts
 
-1. Variation strength set to 0: Variations are ignored.
-2. Variation set to a number > 0: A variation seed is assigned to every image, incrementing by one each time. However, only 1 prompt is generated since you are looking for variations of the same image.
+Variation-seed handling depends on ForgeNeo's image-processing behavior. Dynamic Prompts generates prompts according to the number of prompts requested by the host process.
 
 ### Combinatorial Mode with Variation Strength > 0
-In this case, it only generates the first image for you, which is probably not what you want. To get the desired results, you might need to adjust the settings or use a different mode.
+
+Combinatorial mode uses the normal combinatorial generator rather than Balanced Wildcard Selection. Host-WebUI variation behavior may further limit the number of images actually generated.
+
+---
+
+## Balanced Wildcard behavior summary
+
+| Setting / Situation | Behavior |
+|---|---|
+| Balanced checkbox OFF | Normal Dynamic Prompts random sampling |
+| Balanced checkbox ON | Balanced shuffle-bag wildcard sampling |
+| Reset interval `-1` | Each wildcard resets independently when exhausted |
+| Reset interval `N > 0` | Namespace history resets after every `N` generated prompts/images |
+| Nested wildcard | Each resolved wildcard maintains its own history |
+| Short/full alias to same collection | Shared history |
+| Weighted wildcard lines | Weight affects selection order among remaining lines; every line is still used once per cycle |
+| `{0.8::A|0.2::B}` variant | Normal weighted variant behavior; not converted to a shuffle bag |
+| Positive vs negative prompt | Separate histories and counters |
+| Combinatorial generation ON | Balanced random generator is bypassed |
+| Manual reset button | Clears all Balanced histories and counters |
+| ForgeNeo restart | In-memory Balanced history starts fresh |
+
+---
+
+## Upstream
+
+This project is derived from:
+
+- [adieyal/sd-dynamic-prompts](https://github.com/adieyal/sd-dynamic-prompts)
+- [adieyal/dynamicprompts](https://github.com/adieyal/dynamicprompts)
+
+Please retain the upstream license and attribution files when redistributing this fork.
