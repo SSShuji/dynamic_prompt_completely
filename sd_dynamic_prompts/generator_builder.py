@@ -51,6 +51,7 @@ class GeneratorBuilder:
         self._parser_config = parser_config
         self._use_balanced_wildcards = False
         self._balanced_namespace = "positive"
+        self._balanced_reset_interval = -1
 
     def log_configuration(self):
         logger.debug(
@@ -133,9 +134,11 @@ class GeneratorBuilder:
         self,
         enabled: bool = True,
         namespace: str = "positive",
+        reset_interval: int = -1,
     ):
         self._use_balanced_wildcards = enabled
         self._balanced_namespace = namespace
+        self._balanced_reset_interval = int(reset_interval) if reset_interval is not None else -1
         return self
 
     def set_balanced_namespace(self, namespace: str):
@@ -233,6 +236,7 @@ class GeneratorBuilder:
         }
         if self._use_balanced_wildcards:
             generator_kwargs["namespace"] = self._balanced_namespace
+            generator_kwargs["reset_interval"] = self._balanced_reset_interval
 
         return generator_class(
             self._wildcard_manager,

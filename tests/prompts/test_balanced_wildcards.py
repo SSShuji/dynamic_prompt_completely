@@ -87,3 +87,66 @@ def test_wildcard_manager_shuffle_option_does_not_reset_history(tmp_path):
     prompts = generator.generate("__values__", 3)
 
     assert set(prompts) == {"A", "B", "C"}
+
+
+def test_reset_interval_resets_namespace_after_generated_prompt_count(tmp_path):
+    _write(tmp_path / "values.txt", "A\nB\nC\nD\n")
+
+    history = BalancedWildcardHistory()
+    generator = BalancedRandomPromptGenerator(
+        WildcardManager(tmp_path),
+        seed=7,
+        history=history,
+        namespace="positive",
+        reset_interval=2,
+    )
+
+    generator.generate("__values__", 2)
+    assert history.prompt_counts()["positive"] == 2
+
+    # The third prompt starts a new two-image history window.
+    generator.generate("__values__", 1)
+    assert history.prompt_counts()["positive"] == 1
+
+
+def test_minus_one_keeps_file_exhaustion_behaviour(tmp_path):
+    _write(tmp_path / "values.txt", "A\nB\nC\n")
+
+    history = BalancedWildcardHistory()
+    generator = BalancedRandomPromptGenerator(
+        WildcardManager(tmp_path),
+        seed=123,
+        history=history,
+        reset_interval=-1,
+    )
+
+    prompts = generator.generate("__values__", 6)
+
+    assert set(prompts[:3]) == {"A", "B", "C"}
+    assert set(prompts[3:]) == {"A", "B", "C"}
+
+
+def test_reset_counters_are_independent_per_namespace(tmp_path):
+    _write(tmp_path / "values.txt", "A\nB\nC\n")
+
+    history = BalancedWildcardHistory()
+    manager = WildcardManager(tmp_path)
+    positive = BalancedRandomPromptGenerator(
+        manager,
+        seed=1,
+        history=history,
+        namespace="positive",
+        reset_interval=2,
+    )
+    negative = BalancedRandomPromptGenerator(
+        manager,
+        seed=1,
+        history=history,
+        namespace="negative",
+        reset_interval=2,
+    )
+
+    positive.generate("__values__", 3)
+    negative.generate("__values__", 1)
+
+    assert history.prompt_counts() == {"positive": 1, "negative": 1}

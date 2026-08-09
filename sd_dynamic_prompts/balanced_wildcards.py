@@ -38,6 +38,7 @@ class BalancedWildcardHistory:
 
     def __init__(self) -> None:
         self._states: dict[tuple[str, str], _BagState] = {}
+        self._prompt_counts: dict[str, int] = {}
         self._lock = RLock()
 
     @staticmethod
@@ -67,6 +68,43 @@ class BalancedWildcardHistory:
         if sum(weights) <= 0:
             return rand.choice(indices)
         return rand.choices(indices, weights=weights, k=1)[0]
+
+    def begin_prompt(self, namespace: str, reset_interval: int = -1) -> None:
+        """Prepare history for one generated image/prompt.
+
+        ``-1`` keeps the normal shuffle-bag behaviour: each wildcard file resets
+        independently only after all of its lines have been used. A positive
+        value resets every wildcard state in this namespace after that many
+        generated prompts.
+        """
+        try:
+            interval = int(reset_interval)
+        except (TypeError, ValueError):
+            interval = -1
+
+        with self._lock:
+            count = self._prompt_counts.get(namespace, 0)
+            if interval > 0 and count >= interval:
+                keys = [key for key in self._states if key[0] == namespace]
+                for key in keys:
+                    del self._states[key]
+                count = 0
+                logger.info(
+                    "Balanced wildcard history auto-reset for namespace '%s' "
+                    "after %s generated prompt(s)",
+                    namespace,
+                    interval,
+                )
+            self._prompt_counts[namespace] = count + 1
+
+    def reset_namespace(self, namespace: str) -> int:
+        """Clear the states and image counter for one namespace."""
+        with self._lock:
+            keys = [key for key in self._states if key[0] == namespace]
+            for key in keys:
+                del self._states[key]
+            self._prompt_counts.pop(namespace, None)
+            return len(keys)
 
     def choose(
         self,
@@ -117,11 +155,16 @@ class BalancedWildcardHistory:
         with self._lock:
             count = len(self._states)
             self._states.clear()
+            self._prompt_counts.clear()
             return count
 
     def state_count(self) -> int:
         with self._lock:
             return len(self._states)
+
+    def prompt_counts(self) -> dict[str, int]:
+        with self._lock:
+            return dict(self._prompt_counts)
 
 
 BALANCED_WILDCARD_HISTORY = BalancedWildcardHistory()
@@ -136,7 +179,8 @@ def reset_balanced_wildcard_history() -> str:
 def get_balanced_wildcard_status() -> str:
     return (
         "Balanced wildcard history: "
-        f"{BALANCED_WILDCARD_HISTORY.state_count()} file state(s) currently stored."
+        f"{BALANCED_WILDCARD_HISTORY.state_count()} file state(s) currently stored. "
+        f"Generated prompt counters: {BALANCED_WILDCARD_HISTORY.prompt_counts()}."
     )
 
 
@@ -190,6 +234,7 @@ class BalancedRandomPromptGenerator(RandomPromptGenerator):
         *,
         namespace: str = "positive",
         history: BalancedWildcardHistory = BALANCED_WILDCARD_HISTORY,
+        reset_interval: int = -1,
     ) -> None:
         kwargs = {
             "wildcard_manager": wildcard_manager,
@@ -201,6 +246,12 @@ class BalancedRandomPromptGenerator(RandomPromptGenerator):
             kwargs["parser_config"] = parser_config
 
         super().__init__(**kwargs)
+        self._history = history
+        self._namespace = namespace
+        try:
+            self._reset_interval = int(reset_interval)
+        except (TypeError, ValueError):
+            self._reset_interval = -1
 
         samplers = dict(self._context.samplers)
         samplers[SamplingMethod.RANDOM] = BalancedRandomSampler(
@@ -208,3 +259,32 @@ class BalancedRandomPromptGenerator(RandomPromptGenerator):
             namespace=namespace,
         )
         self._context = dataclasses.replace(self._context, samplers=samplers)
+
+
+    def generate(
+        self,
+        template: str | None = None,
+        num_images: int = 1,
+        *,
+        seeds: list[int] | int | None = None,
+        **kwargs,
+    ) -> list[str]:
+        """Generate prompts while applying image-count based history resets."""
+        if not template:
+            template = ""
+
+        if seeds is not None:
+            if isinstance(seeds, int):
+                seeds = [seeds]
+            if len(seeds) == 1:
+                seeds = seeds * num_images
+            if len(seeds) != num_images:
+                raise ValueError(f"Expected {num_images} seeds, but got {len(seeds)}")
+
+        prompts: list[str] = []
+        for index in range(num_images):
+            self._history.begin_prompt(self._namespace, self._reset_interval)
+            if seeds is not None:
+                self._context.rand.seed(seeds[index])
+            prompts.append(str(next(iter(self._context.sample_prompts(template, 1)))))
+        return prompts

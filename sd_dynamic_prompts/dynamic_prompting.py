@@ -180,11 +180,21 @@ class Script(scripts.Script):
                     with gr.Accordion("Balanced wildcard selection", open=True):
                         balanced_wildcards = gr.Checkbox(
                             label="Balance wildcard files (random order without repeats until each file is exhausted)",
-                            value=True,
+                            value=False,
                             elem_id=make_element_id("balanced-wildcards"),
                         )
+                        balanced_reset_interval = gr.Number(
+                            label="History reset interval (-1 = reset each file only after all lines are used)",
+                            value=-1,
+                            precision=0,
+                            minimum=-1,
+                            step=1,
+                            elem_id=make_element_id("balanced-reset-interval"),
+                        )
                         gr.HTML(
-                            "Each wildcard file keeps its own independent history. "
+                            "Turn this on only when you want balanced selection. "
+                            "With -1, each wildcard file keeps its own independent history. "
+                            "A positive reset interval clears the balanced history after that many generated images. "
                             "Nested wildcard files are also balanced independently. "
                             "Weighted lines affect the order, but every line is used once per cycle."
                         )
@@ -374,6 +384,7 @@ class Script(scripts.Script):
             magic_model,
             magic_blocklist_regex,
             balanced_wildcards,
+            balanced_reset_interval,
         ]
 
     def process(
@@ -397,7 +408,8 @@ class Script(scripts.Script):
         max_generations: int,
         magic_model: str | None,
         magic_blocklist_regex: str | None,
-        balanced_wildcards: bool = True,
+        balanced_wildcards: bool = False,
+        balanced_reset_interval: int = -1,
     ):
         if not is_enabled:
             logger.debug("Dynamic prompts disabled - exiting")
@@ -480,6 +492,7 @@ class Script(scripts.Script):
                 .set_balanced_wildcards(
                     balanced_wildcards and not is_combinatorial,
                     namespace="positive",
+                    reset_interval=balanced_reset_interval,
                 )
                 .set_is_magic_prompt(
                     is_magic_prompt=is_magic_prompt,
